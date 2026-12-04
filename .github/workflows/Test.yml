@@ -31,10 +31,9 @@ jobs:
           #!/bin/bash
           set -e
           export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y --no-install-recommends \
+           apt-get install -y --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            u-boot-tools device-tree-compiler lz4 cpio xz-utils ca-certificates \
+            u-boot-tools device-tree-compiler liblz4-tool cpio xz-utils ca-certificates \
             gcc-4.9 gcc-4.9-arm-linux-gnueabi binutils-arm-linux-gnueabi
 
           ln -sf $(which arm-linux-gnueabi-gcc-4.9) /usr/local/bin/arm-linux-gnueabi-gcc

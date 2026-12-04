@@ -1,0 +1,65 @@
+
+name: Build Kernel - Galaxy Note 3 (ha3g)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git bc bison flex build-essential \
+            zip unzip curl wget python2 \
+            libssl-dev libncurses5-dev \
+            libelf-dev device-tree-compiler \
+            gcc g++ make cpio rsync
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 \
+            -b lineage-24.0-20261128 \
+            https://github.com/eightscrow/android_kernel_samsung_exynos5420.git \
+            kernel
+
+      - name: Download GCC 4.8
+        run: |
+          git clone --depth=1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-eabi-4.8.git \
+            toolchain
+
+      - name: Configure kernel
+        run: |
+          cd kernel
+          export ARCH=arm
+          export CROSS_COMPILE=$GITHUB_WORKSPACE/toolchain/bin/arm-eabi-
+          make lineageos_ha3g_defconfig
+
+      - name: Build kernel
+        run: |
+          cd kernel
+          export ARCH=arm
+          export CROSS_COMPILE=$GITHUB_WORKSPACE/toolchain/bin/arm-eabi-
+          make -j$(nproc) zImage dtbs
+
+      - name: Collect output
+        run: |
+          mkdir -p output
+          cp kernel/arch/arm/boot/zImage output/
+          find kernel/arch/arm/boot/dts -type f \
+            \( -name "*.dtb" -o -name "*.dtbo" \) \
+            -exec cp {} output/ \; || true
+          cp kernel/.config output/kernel.config
+
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: ha3g-kernel-lineage-24
+          path: output/
+          if-no-files-found: error
+          

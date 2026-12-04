@@ -1,0 +1,87 @@
+name: Build ha3g Kernel (gcc 4.9)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Kernel repo"
+        default: "eightscrow/android_kernel_samsung_exynos5420"
+      ref:
+        description: "Branch veya tag"
+        default: "lineage-24.0-20261128"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      DEFCONFIG: lineageos_ha3g_defconfig
+    steps:
+      - name: Kernel kaynağını çek
+        run: |
+          git clone --depth 1 --branch "${{ github.event.inputs.ref || 'lineage-24.0-20261128' }}" \
+            "https://github.com/${{ github.event.inputs.repo || 'eightscrow/android_kernel_samsung_exynos5420' }}.git" kernel
+          cd kernel
+          git log -1 --oneline
+          ls arch/arm/configs/$DEFCONFIG
+
+      - name: Build scripti oluştur
+        run: |
+          cat > build.sh <<'EOF'
+          #!/bin/bash
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            u-boot-tools device-tree-compiler lz4 cpio xz-utils ca-certificates \
+            gcc-4.9 gcc-4.9-arm-linux-gnueabi binutils-arm-linux-gnueabi
+
+          ln -sf $(which arm-linux-gnueabi-gcc-4.9) /usr/local/bin/arm-linux-gnueabi-gcc
+          arm-linux-gnueabi-gcc --version | head -1
+          gcc-4.9 --version | head -1
+
+          export ARCH=arm
+          export CROSS_COMPILE=arm-linux-gnueabi-
+          cd /work/kernel
+
+          make O=out HOSTCC=gcc-4.9 $DEFCONFIG
+          test -f out/.config
+
+          set +e
+          set -o pipefail
+          make O=out HOSTCC=gcc-4.9 -j$(nproc) KCFLAGS="-Wno-error" zImage 2>&1 | tee /work/build.log
+          rc1=${PIPESTATUS[0]}
+          rc2=0
+          if [ $rc1 -eq 0 ]; then
+            make O=out HOSTCC=gcc-4.9 -j$(nproc) KCFLAGS="-Wno-error" dtbs 2>&1 | tee -a /work/build.log
+            rc2=${PIPESTATUS[0]}
+          fi
+
+          mkdir -p /work/dist
+          cp out/arch/arm/boot/zImage /work/dist/ 2>/dev/null
+          cp out/arch/arm/boot/dts/*.dtb /work/dist/ 2>/dev/null
+          cp out/.config /work/dist/config 2>/dev/null
+          grep -nE "error|Error|undefined reference" /work/build.log | grep -v "Wno-error" > /work/dist/errors.txt
+          cp /work/build.log /work/dist/
+          chmod -R a+rwX /work/dist
+          exit $((rc1 + rc2))
+          EOF
+          chmod +x build.sh
+
+      - name: Derle (Ubuntu 16.04 + gcc 4.9)
+        run: |
+          docker run --rm \
+            -e DEFCONFIG=${{ env.DEFCONFIG }} \
+            -v "$PWD":/work \
+            ubuntu:16.04 /work/build.sh
+
+      - name: Çıktıları listele
+        if: always()
+        run: ls -la dist || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ha3g-kernel
+          path: dist/

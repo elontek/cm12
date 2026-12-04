@@ -1,0 +1,66 @@
+name: Build ha3g Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch/tag"
+        default: "lineage-24.0-20261128"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      ARCH: arm
+      CROSS_COMPILE: arm-linux-gnueabi-
+      DEFCONFIG: lineageos_ha3g_defconfig
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: eightscrow/android_kernel_samsung_exynos5420
+          ref: ${{ github.event.inputs.ref || 'lineage-24.0-20261128' }}
+          fetch-depth: 1
+
+      - name: Bağımlılıklar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            u-boot-tools device-tree-compiler lz4 cpio xz-utils \
+            gcc-9 gcc-9-arm-linux-gnueabi binutils-arm-linux-gnueabi ccache
+
+      - name: Derleyici ayarı (eski kernel için gcc-9)
+        run: |
+          mkdir -p $HOME/bin
+          ln -sf $(which arm-linux-gnueabi-gcc-9) $HOME/bin/arm-linux-gnueabi-gcc
+          ln -sf $(which gcc-9) $HOME/bin/gcc
+          echo "$HOME/bin" >> $GITHUB_PATH
+          arm-linux-gnueabi-gcc --version | head -1
+
+      - name: Defconfig
+        run: |
+          make O=out HOSTCC=gcc-9 $DEFCONFIG
+          test -f out/.config
+
+      - name: Derle
+        run: |
+          make O=out HOSTCC=gcc-9 -j$(nproc) \
+            KCFLAGS="-Wno-error -Wno-misleading-indentation -Wno-attribute-alias -Wno-stringop-overflow -Wno-array-bounds -Wno-address-of-packed-member -Wno-maybe-uninitialized -fno-pie" \
+            zImage dtbs modules 2>&1 | tee build.log
+
+      - name: Çıktıları topla
+        if: always()
+        run: |
+          mkdir -p dist
+          cp out/arch/arm/boot/zImage dist/ 2>/dev/null || true
+          cp out/arch/arm/boot/dts/*.dtb dist/ 2>/dev/null || true
+          cp out/.config dist/config
+          cp build.log dist/ 2>/dev/null || true
+          make O=out HOSTCC=gcc-9 modules_install INSTALL_MOD_PATH=$PWD/dist/modules 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ha3g-kernel
+          path: dist/

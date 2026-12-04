@@ -1,0 +1,95 @@
+name: Build ha3g Kernel v2
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Kernel repo"
+        default: "eightscrow/android_kernel_samsung_exynos5420"
+      ref:
+        description: "Branch veya tag"
+        default: "lineage-24.0-20261128"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      ARCH: arm
+      CROSS_COMPILE: arm-linux-gnueabi-
+      DEFCONFIG: lineageos_ha3g_defconfig
+      KCFLAGS_EXTRA: >-
+        -fgnu89-inline -Wno-error -Wno-misleading-indentation
+        -Wno-attribute-alias -Wno-stringop-overflow -Wno-array-bounds
+        -Wno-address-of-packed-member -Wno-maybe-uninitialized -fno-pie
+    steps:
+      - name: Bağımlılıklar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git build-essential bc bison flex libssl-dev libelf-dev \
+            u-boot-tools device-tree-compiler lz4 cpio xz-utils \
+            gcc-9 gcc-9-arm-linux-gnueabi binutils-arm-linux-gnueabi
+
+      - name: Kernel kaynağını çek
+        run: |
+          git clone --depth 1 --branch "${{ github.event.inputs.ref || 'lineage-24.0-20261128' }}" \
+            "https://github.com/${{ github.event.inputs.repo || 'eightscrow/android_kernel_samsung_exynos5420' }}.git" kernel
+          cd kernel
+          git log -1 --oneline
+          ls arch/arm/configs/$DEFCONFIG
+
+      - name: Yeni gcc için compiler-gcc başlıklarını ekle
+        working-directory: kernel
+        run: |
+          cd include/linux
+          latest=$(ls compiler-gcc[0-9]*.h | sed 's/compiler-gcc\([0-9]*\)\.h/\1/' | sort -n | tail -1)
+          echo "En yeni mevcut başlık: compiler-gcc${latest}.h"
+          for v in 5 6 7 8 9 10 11 12; do
+            if [ ! -f compiler-gcc${v}.h ]; then
+              cp compiler-gcc${latest}.h compiler-gcc${v}.h
+              echo "Oluşturuldu: compiler-gcc${v}.h"
+            fi
+          done
+
+      - name: Derleyici ayarı
+        run: |
+          mkdir -p $HOME/bin
+          ln -sf $(which arm-linux-gnueabi-gcc-9) $HOME/bin/arm-linux-gnueabi-gcc
+          ln -sf $(which gcc-9) $HOME/bin/gcc
+          echo "$HOME/bin" >> $GITHUB_PATH
+          $HOME/bin/arm-linux-gnueabi-gcc --version | head -1
+
+      - name: Defconfig
+        working-directory: kernel
+        run: |
+          make O=out HOSTCC=gcc-9 $DEFCONFIG
+          test -f out/.config
+
+      - name: Derle (zImage)
+        working-directory: kernel
+        run: |
+          set -o pipefail
+          make O=out HOSTCC=gcc-9 -j$(nproc) KCFLAGS="$KCFLAGS_EXTRA" zImage 2>&1 | tee ../build.log
+
+      - name: Derle (dtbs)
+        working-directory: kernel
+        run: |
+          set -o pipefail
+          make O=out HOSTCC=gcc-9 -j$(nproc) KCFLAGS="$KCFLAGS_EXTRA" dtbs 2>&1 | tee -a ../build.log
+
+      - name: Çıktıları topla
+        if: always()
+        run: |
+          mkdir -p dist
+          cp kernel/out/arch/arm/boot/zImage dist/ 2>/dev/null || true
+          cp kernel/out/arch/arm/boot/dts/*.dtb dist/ 2>/dev/null || true
+          cp kernel/out/.config dist/config 2>/dev/null || true
+          cp build.log dist/ 2>/dev/null || true
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ha3g-kernel
+          path: dist/

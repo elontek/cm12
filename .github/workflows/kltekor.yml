@@ -37,6 +37,23 @@ jobs:
           chmod +x gcc/bin/arm-linux-androideabi-*
           echo "$GITHUB_WORKSPACE/gcc/bin" >> "$GITHUB_PATH"
 
+        
+      - name: Create GCC compatibility aliases
+        run: |
+          GCC_BIN="$GITHUB_WORKSPACE/gcc/bin"
+
+          for f in "$GCC_BIN"/arm-linux-androideabi-*; do
+            [ -e "$f" ] || continue
+            name=$(basename "$f")
+            new_name="arm-eabi-${name#arm-linux-androideabi-}"
+            ln -sf "$f" "$GCC_BIN/$new_name"
+          done
+
+          echo "$GCC_BIN" >> "$GITHUB_PATH"
+
+          arm-eabi-gcc --version
+
+
 
       - name: Configure environment
         run: |

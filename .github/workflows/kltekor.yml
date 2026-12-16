@@ -1,0 +1,78 @@
+
+name: Build Samsung MSM8974 Kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison flex build-essential \
+            libssl-dev libncurses5-dev \
+            libelf-dev git wget python2
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 \
+            --branch lineage-23.2-lolz \
+            https://github.com/SpinStudios77/android_kernel_samsung_msm8974.git \
+            kernel
+
+      - name: Download GCC 4.9
+        run: |
+          git clone --depth=1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-eabi-4.9.git \
+            gcc
+
+      - name: Configure environment
+        run: |
+          echo "$GITHUB_WORKSPACE/gcc/bin" >> $GITHUB_PATH
+
+      - name: Configure kernel
+        run: |
+          cd kernel
+          make ARCH=arm \
+            CROSS_COMPILE=arm-eabi- \
+            lineage_kltekor_defconfig
+
+      - name: Compile kernel
+        run: |
+          cd kernel
+          make -j$(nproc) \
+            ARCH=arm \
+            CROSS_COMPILE=arm-eabi- \
+            zImage
+
+      - name: Compile modules
+        run: |
+          cd kernel
+          make -j$(nproc) \
+            ARCH=arm \
+            CROSS_COMPILE=arm-eabi- \
+            modules
+
+      - name: Collect output
+        run: |
+          mkdir -p output
+          cp kernel/arch/arm/boot/zImage output/
+          cd kernel
+          make ARCH=arm \
+            CROSS_COMPILE=arm-eabi- \
+            INSTALL_MOD_PATH=../output \
+            modules_install
+
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSM8974-Kernel-3.4
+          path: output/
+          if-no-files-found: error
